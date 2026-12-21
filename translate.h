@@ -1,0 +1,81 @@
+#include <winhttp.h>
+#include <mmsystem.h>
+#include "json.h"
+#define MAXT 2000
+static const wchar_t *LN[]={L"Tiếng Anh",L"Tiếng Việt",L"Tiếng Trung",L"Tiếng Nhật",L"Tiếng Hàn",L"Tiếng Pháp"};
+static const wchar_t *LC[]={L"en",L"vi",L"zh-CN",L"ja",L"ko",L"fr"};
+static HWND target, mainwnd; static volatile LONG busy;
+
+static void say(void){
+  wchar_t p[MAX_PATH+16]; GetModuleFileNameW(0,p,MAX_PATH);
+  wchar_t *s=wcsrchr(p,L'\\'); if(s) wcscpy(s+1,L"dichxong.wav");
+  if(GetFileAttributesW(p)!=INVALID_FILE_ATTRIBUTES && PlaySoundW(p,0,SND_FILENAME|SND_ASYNC|SND_NODEFAULT)) return;
+  PlaySoundW(L"DONE",GetModuleHandleW(0),SND_RESOURCE|SND_ASYNC);
+}
+static int translate(const wchar_t *src,const wchar_t *lang,wchar_t *out){
+  static char u8[MAXT*3+1], res[65536]; static wchar_t url[MAXT*9+100], wres[65536];
+  if(!WideCharToMultiByte(CP_UTF8,0,src,-1,u8,sizeof u8,0,0)) return 0;
+  int n=wsprintfW(url,L"/translate_a/single?client=gtx&sl=auto&dt=t&tl=%s&q=",lang);
+  for(unsigned char *p=(void*)u8;*p;p++) n+=wsprintfW(url+n,L"%%%02X",*p);
+  DWORD len=0,got=0,code=0,sz=4;
+  HINTERNET s=WinHttpOpen(L"STKey",0,0,0,0), c=WinHttpConnect(s,L"translate.googleapis.com",443,0);
+  HINTERNET r=WinHttpOpenRequest(c,L"GET",url,0,0,0,WINHTTP_FLAG_SECURE);
+  WinHttpSetTimeouts(r,5000,5000,5000,8000);
+  if(WinHttpSendRequest(r,0,0,0,0,0,0) && WinHttpReceiveResponse(r,0)){
+    WinHttpQueryHeaders(r,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,0,&code,&sz,0);
+    while(len<sizeof res-1 && WinHttpReadData(r,res+len,sizeof res-1-len,&got) && got) len+=got;
+  }
+  WinHttpCloseHandle(r); WinHttpCloseHandle(c); WinHttpCloseHandle(s);
+  res[len]=0; out[0]=0;
+  if(code==200 && MultiByteToWideChar(CP_UTF8,0,res,-1,wres,65536)) parse(wres,out,MAXT*4);
+  return out[0]!=0;
+}
+static void combo(WORD mod,WORD key){
+  INPUT in[4]={0};
+  WORD k[4]={mod,key,key,mod};
+  for(int i=0;i<4;i++){ in[i].type=1; in[i].ki.wVk=k[i]; in[i].ki.dwFlags=(i>1?2:0)|(k[i]==VK_HOME?1:0); }
+  SendInput(4,in,sizeof(INPUT));
+}
+static int openclip(void){ for(int i=0;i<20;i++){ if(OpenClipboard(0)) return 1; Sleep(15); } return 0; }
+static void setclip(const wchar_t *s){
+  if(!openclip()) return;
+  EmptyClipboard();
+  if(s){ size_t b=(wcslen(s)+1)*2; HGLOBAL g=GlobalAlloc(GMEM_MOVEABLE,b);
+    memcpy(GlobalLock(g),s,b); GlobalUnlock(g); SetClipboardData(CF_UNICODETEXT,g); }
+  CloseClipboard();
+}
+static wchar_t *getclip(void){
+  wchar_t *r=0;
+  if(!openclip()) return 0;
+  HANDLE h=GetClipboardData(CF_UNICODETEXT);
+  if(h){ wchar_t *p=GlobalLock(h); if(p){ r=_wcsdup(p); GlobalUnlock(h); } }
+  CloseClipboard();
+  return r;
+}
+static void logadd(const wchar_t *a,const wchar_t *b);
+static DWORD WINAPI job(LPVOID arg){
+  static wchar_t out[MAXT*4];
+  SetForegroundWindow(target);
+  while((GetAsyncKeyState(VK_MENU)|GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_SHIFT))&0x8000) Sleep(20);
+  Sleep(80);
+  wchar_t *old=getclip(), *src;
+  setclip(0); combo(VK_CONTROL,'C'); Sleep(150);
+  src=getclip();
+  if(!src){ combo(VK_SHIFT,VK_HOME); Sleep(60); combo(VK_CONTROL,'C'); Sleep(150); src=getclip(); }
+  if(src && *src && wcslen(src)<MAXT && translate(src,LC[(INT_PTR)arg],out)){
+    logadd(src,out); setclip(out); say(); PostMessageW(mainwnd,WM_APP+2,0,0);
+    free(old); free(src); busy=0; return 0;
+  } else MessageBoxW(0,L"Không dịch được. Kiểm tra mạng, hoặc chọn đoạn ngắn hơn.",L"STKey",MB_ICONWARNING|MB_TOPMOST);
+  setclip(old); free(old); free(src);
+  busy=0; return 0;
+}
+static void showlangs(HWND h){
+  if(busy) return;
+  target=GetForegroundWindow();
+  HMENU m=CreatePopupMenu(); POINT p; GetCursorPos(&p);
+  for(int i=0;i<6;i++) AppendMenuW(m,0,i+1,LN[i]);
+  SetForegroundWindow(h);
+  int id=TrackPopupMenu(m,TPM_RETURNCMD,p.x,p.y,0,h,0); DestroyMenu(m);
+  if(id){ busy=1; CloseHandle(CreateThread(0,0,job,(LPVOID)(INT_PTR)(id-1),0,0)); }
+  else SetForegroundWindow(target);
+}

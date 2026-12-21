@@ -1,0 +1,24 @@
+1 ICON "STKey.ico"
+2 ICON "STKeyE.ico"
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "k0rrupt"
+      VALUE "FileDescription", "STKey - Bộ gõ tiếng Việt"
+      VALUE "ProductName", "STKey"
+      VALUE "FileVersion", "0.1"
+      VALUE "ProductVersion", "0.1"
+      VALUE "LegalCopyright", "© 2026 k0rrupt"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+DONE WAVE "done.wav"
