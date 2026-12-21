@@ -1,6 +1,6 @@
 # STKey
 
-Bộ gõ tiếng Việt siêu nhẹ cho Windows, tích hợp dịch văn bản và chụp màn hình để dịch. Chỉ khoảng 140 KB, không cần cài đặt.
+Bộ gõ tiếng Việt siêu nhẹ cho Windows, tích hợp dịch văn bản. Chỉ khoảng 140 KB, không cần cài đặt.
 
 ## Tính năng
 - **Gõ tiếng Việt:** Hỗ trợ Telex, VNI, Unicode, đặt dấu kiểu mới và gõ lặp để hoàn tác.
