@@ -4,6 +4,8 @@
 #include "engine.h"
 #include "translate.h"
 #include "ocr.h"
+static void toast(const wchar_t *s,int ms);
+#include "gui.h"
 static Word w; static int on=1,vni=0; static NOTIFYICONDATAW nid;
 #define RUNKEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 static void reset(void){ ZeroMemory(&w,sizeof w); }
@@ -66,6 +68,11 @@ static LRESULT CALLBACK kb(int code,WPARAM wp,LPARAM lp){
   if(code!=0 || (wp!=WM_KEYDOWN&&wp!=WM_SYSKEYDOWN) || (k->flags&LLKHF_INJECTED)) goto pass;
   if(v=='Z' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); on=!on; reset(); tray(NIM_MODIFY); return 1; }
   if(v=='X' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+1,0,0); return 1; }
+  if(v>='1'&&v<='9' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+6,v-'1',0); return 1; }
+  if(v=='C' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+8,0,0); return 1; }
+  if(v=='H' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+9,0,0); return 1; }
+  if(v=='E' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+10,0,0); return 1; }
+  if(v=='G' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+7,0,0); return 1; }
   if(v=='S' && (k->flags&LLKHF_ALTDOWN) && !DOWN(VK_CONTROL)){ nomenu(); reset(); PostMessageW(mainwnd,WM_APP+4,0,0); return 1; }
   if(v==VK_SHIFT||v==VK_LSHIFT||v==VK_RSHIFT||v==VK_CAPITAL) goto pass;
   if(DOWN(VK_CONTROL)||DOWN(VK_MENU)||DOWN(VK_LWIN)||DOWN(VK_RWIN)){ reset(); goto pass; }
@@ -97,32 +104,80 @@ static int autorun(int toggle){
     RegSetKeyValueW(HKEY_CURRENT_USER,RUNKEY,L"STKey",REG_SZ,p,(wcslen(p)+1)*2); }
   return !has;
 }
+/* ---- menu khay: vẽ tay, nền tối ---- */
+typedef struct { int id; const wchar_t *t,*k; int on, kind; } MI;   /* kind: 0 mục, 1 vạch, 2 đầu menu, 3 nguy hiểm */
+static HBRUSH mbr;
+static void fillr(HDC d,RECT *r,COLORREF c){ HBRUSH b=CreateSolidBrush(c); FillRect(d,r,b); DeleteObject(b); }
+static void say_text(HDC d,const wchar_t *s,RECT r,int size,int bold,const wchar_t *face,COLORREF c,UINT fl){
+  HFONT f=CreateFontW(-size,0,0,0,bold?FW_SEMIBOLD:FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,face);
+  HGDIOBJ o=SelectObject(d,f); SetTextColor(d,c);
+  DrawTextW(d,s,-1,&r,fl|DT_SINGLELINE|DT_NOPREFIX); SelectObject(d,o); DeleteObject(f);
+}
+static void drawitem(DRAWITEMSTRUCT *q){
+  MI *m=(MI*)q->itemData; HDC d=q->hDC; RECT r=q->rcItem;
+  int sel=(q->itemState&ODS_SELECTED) && (m->kind==0||m->kind==3);
+  fillr(d,&r,sel?RGB(52,56,72):RGB(30,32,40)); SetBkMode(d,TRANSPARENT);
+  if(m->kind==1){ RECT l={r.left+14,(r.top+r.bottom)/2,r.right-14,(r.top+r.bottom)/2+1}; fillr(d,&l,RGB(62,66,82)); return; }
+  if(m->kind==2){
+    HICON ic=LoadImageW(GetModuleHandleW(0),MAKEINTRESOURCEW(on?1:2),IMAGE_ICON,32,32,0);
+    DrawIconEx(d,r.left+14,r.top+9,ic,32,32,0,0,DI_NORMAL); DestroyIcon(ic);
+    RECT a={r.left+56,r.top+7,r.right,r.top+28}, b={r.left+56,r.top+27,r.right,r.bottom};
+    say_text(d,L"STKey",a,16,1,L"Segoe UI",RGB(255,255,255),DT_LEFT);
+    say_text(d,on?L"Đang gõ tiếng Việt · by k0rrupt":L"Đang tắt tiếng Việt · by k0rrupt",b,12,0,L"Segoe UI",RGB(150,156,170),DT_LEFT);
+    return;
+  }
+  if(sel){ RECT bar={r.left,r.top+5,r.left+3,r.bottom-5}; fillr(d,&bar,RGB(230,57,70)); }
+  COLORREF fg=m->kind==3?RGB(255,110,120):RGB(235,238,245);
+  RECT mk={r.left+14,r.top,r.left+38,r.bottom}, tx={r.left+44,r.top,r.right-10,r.bottom}, kk={r.left,r.top,r.right-16,r.bottom};
+  if(m->on) say_text(d,m->on&&(m->id==2||m->id==3)?L"●":L"✓",mk,m->id==2||m->id==3?10:15,1,L"Segoe UI Symbol",RGB(230,57,70),DT_CENTER|DT_VCENTER);
+  say_text(d,m->t,tx,15,0,L"Segoe UI",fg,DT_LEFT|DT_VCENTER);
+  if(*m->k) say_text(d,m->k,kk,13,0,L"Segoe UI",RGB(130,136,152),DT_RIGHT|DT_VCENTER);
+}
+#include "art.h"
+#include "qk.h"
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM wp,LPARAM lp){
   if(m==WM_APP+1) showlangs(h);
   if(m==WM_APP+2) toast(L"Dịch xong, bấm Ctrl+V",1000);
   if(m==WM_APP+3) toast(shot,2000);
+  if(m==WM_APP+6 && !busy){ quick((int)wp); toast(L"Đang dịch…",800); }
+  if(m==WM_APP+7) trtoggle();
+  if(m==WM_APP+8) arttoggle();
+  if(m==WM_APP+9) qkshow(hw,1);
+  if(m==WM_APP+10) qkshow(ew,0);
   if(m==WM_APP+4 && !busy){ busy=1; CloseHandle(CreateThread(0,0,shotjob,0,0,0)); }
   if(m==WM_TIMER && wp==1){ KillTimer(h,1); SetTimer(h,2,15,0); }
   if(m==WM_TIMER && wp==2){ alpha-=25; if(alpha>0) SetLayeredWindowAttributes(pop,0,alpha,LWA_ALPHA); else { KillTimer(h,2); ShowWindow(pop,SW_HIDE); } }
   if(m==WM_APP && lp==WM_LBUTTONUP){ on=!on; reset(); tray(NIM_MODIFY); }
+  if(m==WM_MEASUREITEM){ MEASUREITEMSTRUCT *q=(void*)lp; MI *x=(MI*)q->itemData; q->itemWidth=235; q->itemHeight=x->kind==1?10:x->kind==2?50:32; return 1; }
+  if(m==WM_DRAWITEM){ drawitem((void*)lp); return 1; }
   if(m==WM_APP && lp==WM_RBUTTONUP){
+    static MI it[]={
+      {0,L"",L"",0,2},{0,L"",L"",0,1},
+      {1,L"Gõ tiếng Việt",L"Alt+Z",1,0},{2,L"Telex",L"",2,0},{3,L"VNI",L"",2,0},{0,L"",L"",0,1},
+      {8,L"Bảng dịch",L"Alt+G",0,0},{11,L"Vẽ pixel cho chat",L"Alt+C",0,0},{12,L"Lịch sử dịch",L"Alt+H",0,0},{13,L"Emoji và ký tự",L"Alt+E",0,0},{10,L"Chụp màn hình và dịch",L"Alt+S",0,0},{7,L"Xem log",L"",0,0},{0,L"",L"",0,1},
+      {9,L"Hướng dẫn sử dụng",L"",0,0},{6,L"Giới thiệu",L"",0,0},{4,L"Khởi động cùng Windows",L"",1,0},{0,L"",L"",0,1},
+      {5,L"Thoát",L"",0,3}};
     HMENU mn=CreatePopupMenu(); POINT p; GetCursorPos(&p);
-    AppendMenuW(mn,on?MF_CHECKED:0,1,L"Gõ tiếng Việt\tAlt+Z");
-    AppendMenuW(mn,!vni?MF_CHECKED:0,2,L"Telex");
-    AppendMenuW(mn,vni?MF_CHECKED:0,3,L"VNI");
-    AppendMenuW(mn,autorun(0)?MF_CHECKED:0,4,L"Khởi động cùng Windows");
-    AppendMenuW(mn,0,7,L"Xem log");
-    AppendMenuW(mn,0,6,L"Giới thiệu");
-    AppendMenuW(mn,0,5,L"Thoát");
+    if(!mbr) mbr=CreateSolidBrush(RGB(30,32,40));
+    MENUINFO mi={sizeof mi,MIM_BACKGROUND,0,0,mbr}; SetMenuInfo(mn,&mi);
+    for(int i=0;i<(int)(sizeof it/sizeof *it);i++){ int id=it[i].id; if(id==1) it[i].on=on; if(id==2) it[i].on=!vni; if(id==3) it[i].on=vni; if(id==4) it[i].on=autorun(0); }
+    for(int i=0;i<(int)(sizeof it/sizeof *it);i++)
+      AppendMenuW(mn,MF_OWNERDRAW|(it[i].id?0:MF_GRAYED|MF_DISABLED),it[i].id,(LPCWSTR)&it[i]);
     SetForegroundWindow(h);
-    int id=TrackPopupMenu(mn,TPM_RETURNCMD,p.x,p.y,0,h,0); DestroyMenu(mn);
-    if(id==1) on=!on;
-    if(id==2||id==3) vni=id==3;
+    int id=TrackPopupMenu(mn,TPM_RETURNCMD|TPM_BOTTOMALIGN,p.x,p.y,0,h,0); DestroyMenu(mn);
+    reset();
+    if(id==1){ on=!on; tray(NIM_MODIFY); }
+    if(id==2||id==3){ vni=id==3; toast(vni?L"VNI":L"Telex",1000); }
     if(id==4) autorun(1);
     if(id==6) MessageBoxW(h,L"STKey 0.1\nBộ gõ tiếng Việt\n\n© 2026 k0rrupt",L"Giới thiệu",MB_ICONINFORMATION);
     if(id==7) logopen();
+    if(id==8) trtoggle();
+    if(id==9) guide(h);
+    if(id==11) arttoggle();
+    if(id==12) qkshow(hw,1);
+    if(id==13) qkshow(ew,0);
+    if(id==10) PostMessageW(h,WM_APP+4,0,0);
     if(id==5) PostQuitMessage(0);
-    reset(); tray(NIM_MODIFY);
   }
   return DefWindowProcW(h,m,wp,lp);
 }
@@ -130,7 +185,8 @@ int WINAPI wWinMain(HINSTANCE hi,HINSTANCE prev,PWSTR cmd,int show){
   CreateMutexW(0,0,L"STKeyMutex"); if(GetLastError()==ERROR_ALREADY_EXISTS) return 0;
   WNDCLASSW wc={0}; wc.lpfnWndProc=proc; wc.hInstance=hi; wc.lpszClassName=L"STKey"; RegisterClassW(&wc);
   nid.cbSize=sizeof nid; nid.hWnd=CreateWindowW(L"STKey",0,0,0,0,0,0,0,0,hi,0);
-  nid.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP; nid.uCallbackMessage=WM_APP; wcscpy(nid.szTip,L"STKey (Alt+Z: Việt/Anh, Alt+X: dịch)");
+  nid.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP; nid.uCallbackMessage=WM_APP; wcscpy(nid.szTip,L"STKey · Alt+Z Việt/Anh · Alt+G dịch · Alt+E emoji · chuột phải: menu");
+  InitializeCriticalSection(&cs); trinit(hi); artinit(hi); qkinit(hi);
   mainwnd=nid.hWnd; logreset();
   if(!SetWindowsHookExW(WH_KEYBOARD_LL,kb,hi,0)) return 1;
   SetWindowsHookExW(WH_MOUSE_LL,ms,hi,0);

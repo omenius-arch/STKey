@@ -14,6 +14,8 @@ BEGIN
       VALUE "FileVersion", "0.1"
       VALUE "ProductVersion", "0.1"
       VALUE "LegalCopyright", "© 2026 k0rrupt"
+      VALUE "OriginalFilename", "STKey.exe"
+      VALUE "Comments", "Alt+Z Viet/Anh | Alt+X dich | Alt+1..9 dich nhanh | Alt+S chup man hinh dich | Alt+G bang dich"
     END
   END
   BLOCK "VarFileInfo"
